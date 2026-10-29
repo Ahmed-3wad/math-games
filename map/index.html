@@ -686,7 +686,7 @@ function subColumns(a, b) {
 
 const GRADES = {};   // GRADES[g] = { name, lessons: [[code, title]], gen: { code: tier => question } }
 
-/* ================= Grade 4 \u00b7 Units 2\u20133 (place value, rounding, add/subtract by the algorithm) ================= */
+/* ================= Grade 4 \u00b7 Units 2\u20136 (place value, add/subtract, multiplication as comparison, factors, patterns, \u00d710s) \u2014 up to week 10 ================= */
 (() => {
 const G = {};   // generators by lesson: (tier) => question
 
@@ -923,14 +923,344 @@ function subQ(t, force) {
 G["3-3"] = (t, force) => addQ("3-3", t, false, force);
 G["3-4"] = (t, force) => addQ("3-4", t, true, force);
 G["3-6"] = (t, force) => subQ(t, force);
+/* 3-7 subtract with regrouping (including across zeros) */
+function subRegColumns(a, b) {
+  const x = digitsOf(a), y = digitsOf(b), out = []; let br = 0;
+  for (let i = 0; i < x.length; i++) {
+    const top = x[i] - br, yi = y[i] || 0;
+    if (top < 0) { out.push(`${cap(PLACE[i])}: the 0 has nothing to give, so regroup from the next place. It becomes 10, then 9 after giving 1: 9 \u2212 ${yi} = ${9 - yi}.`); br = 1; }
+    else if (top < yi) { out.push(`${cap(PLACE[i])}: ${top} is less than ${yi}, so regroup 1 ${PLACE1[i + 1]} as 10 ${PLACE[i]}: ${top + 10} \u2212 ${yi} = ${top + 10 - yi}.`); br = 1; }
+    else { out.push(`${cap(PLACE[i])}: ${top} \u2212 ${yi} = ${top - yi}.`); br = 0; }
+  }
+  return out;
+}
+function subRegroupQ(t, force) {
+  let a, b, borrows;
+  for (;;) {
+    const la = t === 1 ? R(3, 4) : R(4, 5);
+    a = randN(la);
+    if (t === 3) { const d = digitsOf(a); d[R(1, la - 2)] = 0; if (la > 4 && Math.random() < .5) d[R(1, la - 2)] = 0; a = fromDigits(d); }
+    b = randN(R(Math.max(3, la - 1), la));
+    if (b >= a || a - b < 100) continue;
+    const x = digitsOf(a), y = digitsOf(b); let br = 0; borrows = 0;
+    for (let i = 0; i < x.length; i++) { const top = x[i] - br, yi = y[i] || 0; br = top < yi ? 1 : 0; borrows += br; }
+    if (t === 1 ? borrows === 1 : borrows >= 2) break;
+  }
+  const ans = a - b, x = digitsOf(a), y = digitsOf(b);
+  const smallFromBig = fromDigits(x.map((v, i) => Math.abs(v - (y[i] || 0))));
+  const noDecrease = fromDigits(x.map((v, i) => (v < (y[i] || 0) ? v + 10 : v) - (y[i] || 0)));
+  const st = (force ? force === "story" : t === 3 && Math.random() < .6) ? pick(SUB_STORIES) : null;
+  const text = st ? story(st, a, b) : `${fmt(a)} \u2212 ${fmt(b)} = ?`;
+  const cols = subRegColumns(a, b);
+  const q = makeQ("3-7", text, ans,
+    [[smallFromBig, "You took the smaller digit from the bigger one in each place. When the top digit is smaller, regroup from the next place."],
+     [noDecrease, "You regrouped, but you did not take 1 away from the place you regrouped from."],
+     [a + b, "You added the numbers. The question asks you to SUBTRACT."],
+     [ans + P10(R(1, 2)), null], [ans - P10(R(0, 1)), null]],
+    `Line up the places and subtract from the ones, regrouping when the top digit is smaller: ${fmt(a)} \u2212 ${fmt(b)} = ${fmt(ans)}.`,
+    [st ? `This is a subtracting problem: ${fmt(a)} \u2212 ${fmt(b)}.` : "Write the bigger number on top.", "Line up the places: ones under ones, tens under tens\u2026", ...cols.slice(0, -1), "Keep going to the last place."]);
+  q.meta = { kind: st ? "story" : "calc", op: "sub", a, b }; return q;
+}
+G["3-7"] = (t, force) => subRegroupQ(t, force);
+
+/* 3-8 multi-step problems (two steps, + and \u2212) */
+const MULTI = [
+  { f: "a+b-c", s: "A library had {a} books. It bought {b} more books and gave away {c} books. How many books does it have now?",
+    w: (a, b, c) => [[a + b, "That is only the first step. The library also gave books away, so subtract them."], [a + b + c, "Giving away books makes the number smaller, so subtract it."], [a - b - c, "Buying books makes the number bigger, so add them."]],
+    st: ["Step 1: add the books it bought.", "Step 2: subtract the books it gave away."] },
+  { f: "a-b-c", s: "A shop had {a} toys. It sold {b} toys on Saturday and {c} toys on Sunday. How many toys are left?",
+    w: (a, b, c) => [[a - b, "That is only Saturday. The shop also sold toys on Sunday."], [a - b + c, "The toys sold on Sunday are gone too, so subtract them."], [b + c, "That is how many toys were sold, not how many are left."]],
+    st: ["Step 1: subtract the toys sold on Saturday.", "Step 2: subtract the toys sold on Sunday."] },
+  { f: "a+b-c", s: "Team A scored {a} points and Team B scored {b} points. Team C scored {c} points. How many more points did Teams A and B score together than Team C?",
+    w: (a, b, c) => [[a + b, "That is the points of A and B together. Now compare with Team C: subtract."], [a + b + c, "\"How many more\" means find the difference, so subtract Team C's points."], [a - c, "Team B's points are missing. Add A and B first."]],
+    st: ["Step 1: add the points of Team A and Team B.", "Step 2: \"How many more\" means subtract Team C's points."] },
+  { f: "2a+b", s: "A farm picked {a} oranges in May. In June it picked {b} more oranges than in May. How many oranges did it pick in the two months?",
+    w: (a, b, c) => [[a + b, "That is only June. Add the oranges from May too."], [a + a, "June had MORE oranges than May, so June is not the same as May."], [2 * a + 2 * b, "Only June has the extra oranges, not May."]],
+    st: ["Step 1: find the oranges picked in June (May plus the extra).", "Step 2: add May and June together."] },
+  { f: "a-b+c", s: "A train had {a} people on it. At the first stop, {b} people got off and {c} people got on. How many people are on the train now?",
+    w: (a, b, c) => [[a - b - c, "People who got ON make the number bigger, so add them."], [a - b, "That is only the people who got off. Some people also got on."], [a + b + c, "People who got OFF make the number smaller, so subtract them."]],
+    st: ["Step 1: subtract the people who got off.", "Step 2: add the people who got on."] },
+];
+const MULTI_V = { "a+b-c": (a, b, c) => a + b - c, "a-b-c": (a, b, c) => a - b - c, "2a+b": (a, b) => 2 * a + b, "a-b+c": (a, b, c) => a - b + c };
+G["3-8"] = (t, force) => {
+  const m = pick(MULTI), L = [3, 4, 5][t - 1], v = MULTI_V[m.f];
+  let a, b, c;
+  do { a = randN(L); b = randN(L - (m.f === "2a+b" ? 0 : 1)); c = randN(L - 1); } while (a - b - c < 10 || v(a, b, c) >= 1e6);
+  const ans = v(a, b, c);
+  const q = makeQ("3-8", m.s.replace("{a}", fmt(a)).replace("{b}", fmt(b)).replace("{c}", fmt(c)), ans, m.w(a, b, c),
+    `This problem has two steps. ${m.st[0].slice(8)} ${m.st[1].slice(8)} The answer is ${fmt(ans)}.`,
+    ["Read the problem. What do you need to find?", ...m.st, "Check: does your answer make sense?"]);
+  q.meta = { kind: "multi", op: "multi", f: m.f, a, b, c }; return q;
+};
+
+/* Unit 4 \u00b7 multiplication as comparison */
+const COMP = [   // [thing, owner with fewer, owner with more]
+  ["stickers", "Mona", "Adam"], ["marbles", "Ali", "Sara"], ["books", "Huda", "Omar"], ["shells", "Yusuf", "Lina"], ["points", "Team A", "Team B"], ["stamps", "Karim", "Salma"],
+];
+G["4-1"] = (t, force) => {
+  const kind = force || pick(["sentence", "equation", "find"]), m = [R(2, 5), R(2, 9), R(3, 9)][t - 1];
+  let n; do { n = [R(2, 9), R(2, 10), R(3, 12)][t - 1]; } while (n === m);   // equal factors would make two choices the same
+  const p = m * n;
+  if (kind === "sentence") {
+    const q = makeQ("4-1", `Which sentence matches the equation ${m} \u00d7 ${n} = ${p}?`, `${p} is ${m} times as many as ${n}`,
+      [[`${p} is ${m} more than ${n}`, `"More than" means adding: ${n} + ${m} = ${n + m}, not ${p}. The equation multiplies.`],
+       [`${m} is ${n} times as many as ${p}`, `${n} times as many as ${p} would be bigger than ${p}, not ${m}.`],
+       [`${n} is ${m} times as many as ${p}`, `The product ${p} is the bigger number, so it is ${p} that is ${m} times as many.`]],
+      `${m} \u00d7 ${n} = ${p} means ${p} is ${m} times as many as ${n}.`,
+      ["The product (the answer to the multiplication) is the bigger amount.", "\"Times as many\" means multiply, not add.", "Check each sentence: is the bigger number one factor times the other?"], v => v);
+    q.meta = { kind, op: "trueOne" }; return q;
+  }
+  if (kind === "equation") {
+    const q = makeQ("4-1", `${p} is ${m} times as many as ${n}. Which equation shows this?`, `${p} = ${m} \u00d7 ${n}`,
+      [[`${p} = ${m} + ${n}`, `"Times as many" means multiply, not add.`], [`${n} = ${m} \u00d7 ${p}`, `${p} is the bigger amount, so it is the product.`], [`${m} = ${n} \u00d7 ${p}`, `${p} is the bigger amount, so it is the product.`]],
+      `"${m} times as many as ${n}" is ${m} \u00d7 ${n}, so ${p} = ${m} \u00d7 ${n}.`,
+      ["Find the bigger amount: it is the product.", "\"Times as many\" means multiply.", "Write: bigger amount = times \u00d7 smaller amount."], v => v);
+    q.meta = { kind, op: "trueOne" }; return q;
+  }
+  const q = makeQ("4-1", `What number is ${m} times as many as ${n}?`, p,
+    [[m + n, `That adds ${m} and ${n}. "Times as many" means multiply.`], [p + n, `That is ${m + 1} times as many, one group too many.`], [p - n, `That is ${m - 1} times as many, one group too few.`], [Math.abs(n - m) || null, "That subtracts. \"Times as many\" means multiply."]],
+    `${m} times as many as ${n} is ${m} \u00d7 ${n} = ${p}.`,
+    ["\"Times as many\" means multiply.", `Think of ${m} groups of ${n}.`, "Use a multiplication fact you know."]);
+  q.meta = { kind, op: "mul", a: m, b: n }; return q;
+};
+function evalEq(e) { const m = e.match(/^s = (\d+) ([+\u2212\u00d7\u00f7]) (\d+)$/); if (!m) return null; const a = +m[1], b = +m[3]; return { "+": a + b, "\u2212": a - b, "\u00d7": a * b, "\u00f7": a / b }[m[2]]; }
+G["4-2"] = (t, force) => {
+  const kind = force || pick(["times", "divide"]), m = [R(2, 5), R(2, 9), R(3, 9)][t - 1], n = [R(2, 9), R(2, 10), R(3, 12)][t - 1], p = m * n, [thing, small, more] = pick(COMP);
+  if (kind === "times") {
+    const q = makeQ("4-2", `${small} has ${n} ${thing}. ${more} has ${m} times as many ${thing} as ${small}. Which equation shows how many ${thing} ${more} has (s)?`, `s = ${m} \u00d7 ${n}`,
+      [[`s = ${m} + ${n}`, `"Times as many" means multiply, not add.`], [`s = ${Math.max(m, n)} \u2212 ${Math.min(m, n)}`, `${more} has MORE ${thing}, and "times as many" means multiply.`], [`${n} = ${m} \u00d7 s`, `${n} is ${small}'s amount, the smaller one. ${more}'s amount is the product.`], [`s = ${m} \u00d7 ${n + 1}`, `${small} has ${n} ${thing}, not ${n + 1}.`]]
+        .filter(([e]) => evalEq(e) !== p),
+      `${more} has ${m} groups of ${n}, so s = ${m} \u00d7 ${n}.`,
+      [`Draw a bar for ${small}: ${n}.`, `Draw ${m} bars of that size for ${more}.`, "\"Times as many\" means multiply."], v => v);
+    q.meta = { kind, op: "eqn", target: p }; return q;
+  }
+  const q = makeQ("4-2", `${more} has ${p} ${thing}. That is ${m} times as many ${thing} as ${small} has. Which equation finds how many ${thing} ${small} has (s)?`, `s = ${p} \u00f7 ${m}`,
+    [[`s = ${p} \u00d7 ${m}`, `${small} has FEWER ${thing}, so the answer must be smaller than ${p}. Divide.`], [`s = ${p} \u2212 ${m}`, `"${m} times as many" is about equal groups, not taking away ${m}.`], [`s = ${p} + ${m}`, `${small} has fewer ${thing}, not more.`], [`s = ${m} \u00f7 ${p}`, `Divide the bigger amount, ${p}, into ${m} equal groups.`]]
+      .filter(([e]) => evalEq(e) !== n),
+    `${p} is ${m} equal groups of ${small}'s amount, so s = ${p} \u00f7 ${m}.`,
+    [`${more}'s bar is ${m} equal parts.`, `${small}'s amount is one of those parts.`, "To find one equal part, divide."], v => v);
+  q.meta = { kind, op: "eqn", target: n }; return q;
+};
+const TALL = [
+  ["A pencil is {n} cm long. A ruler is {m} times as long as the pencil.", "How long is the ruler, in cm?", "How many cm longer is the ruler than the pencil?"],
+  ["A small box holds {n} crayons. A big box holds {m} times as many crayons.", "How many crayons does the big box hold?", "How many more crayons does the big box hold?"],
+  ["Lina ran {n} laps. Omar ran {m} times as many laps as Lina.", "How many laps did Omar run?", "How many more laps did Omar run than Lina?"],
+  ["A young tree is {n} m tall. An old tree is {m} times as tall.", "How tall is the old tree, in meters?", "How many meters taller is the old tree?"],
+];
+G["4-3"] = (t, force) => {
+  const kind = force || pick(["times", "more"]), [base, qT, qM] = pick(TALL), m = [R(2, 5), R(3, 9), R(3, 9)][t - 1];
+  const n = t === 3 ? pick([R(11, 19), R(2, 9) * 10]) : R(2, t === 1 ? 9 : 12), p = m * n;
+  const intro = base.replace("{n}", n).replace("{m}", m);
+  if (kind === "times") {
+    const q = makeQ("4-3", `${intro} ${qT}`, p,
+      [[m + n, "That adds. \"Times as many\" means multiply."], [p - n, `That is ${m - 1} times, one group too few.`], [p + n, `That is ${m + 1} times, one group too many.`], [n * (m + 2), `That is ${m + 2} times. Use ${m} groups.`]],
+      `${m} times as many as ${n} is ${m} \u00d7 ${n} = ${p}.`,
+      ["Which amount is the smaller one?", `The bigger amount is ${m} groups of that.`, "Multiply."]);
+    q.meta = { kind, op: "mul", a: m, b: n }; return q;
+  }
+  const ans = p - n;
+  const q = makeQ("4-3", `${intro} ${qM}`, ans,
+    [[p, `That is the whole bigger amount. "How many more" means find the difference: ${fmt(p)} \u2212 ${n}.`], [m + n, "That adds. First multiply to find the bigger amount, then subtract."], [m, `${m} tells HOW MANY TIMES, not how many more.`], [p + n, "Subtract the smaller amount, do not add it."]],
+    `The bigger amount is ${m} \u00d7 ${n} = ${fmt(p)}. The difference is ${fmt(p)} \u2212 ${n} = ${fmt(ans)}.`,
+    ["Step 1: find the bigger amount (multiply).", "Step 2: \"How many more\" means subtract the smaller amount.", "Check: the smaller amount plus the difference makes the bigger amount."]);
+  q.meta = { kind, op: "more" }; return q;
+};
+G["4-4"] = (t, force) => {
+  const kind = force || pick(["smaller", "howMany"]), m = [R(2, 5), R(3, 9), R(3, 9)][t - 1];
+  const n = t === 3 ? R(6, 12) : R(2, 9), p = m * n, [thing, small, more] = pick(COMP);
+  if (kind === "smaller") {
+    const q = makeQ("4-4", `${more} has ${p} ${thing}. That is ${m} times as many as ${small} has. How many ${thing} does ${small} have?`, n,
+      [[p * m, `${small} has FEWER ${thing}, so the answer must be less than ${p}. Divide instead of multiplying.`], [p - m, `"${m} times as many" is not "${m} more". Divide ${p} into ${m} equal groups.`], [p + m, `${small} has fewer ${thing}, not more. Divide.`], [n + 1, `${m} \u00d7 ${n + 1} = ${m * (n + 1)}, not ${p}.`]],
+      `${p} is ${m} equal groups of ${small}'s amount: ${p} \u00f7 ${m} = ${n}.`,
+      [`${more}'s amount is ${m} equal groups.`, `${small}'s amount is one group.`, "Divide to find one group."]);
+    q.meta = { kind, op: "div", a: p, b: m }; return q;
+  }
+  const q = makeQ("4-4", `${more} has ${p} ${thing}. ${small} has ${n} ${thing}. How many times as many ${thing} does ${more} have as ${small}?`, m,
+    [[p - n, `That is how many MORE, not how many times as many. Divide: ${p} \u00f7 ${n}.`], [p + n, "Do not add. Divide the bigger amount by the smaller amount."], [m + 1, `${n} \u00d7 ${m + 1} = ${n * (m + 1)}, not ${p}.`], [m - 1 > 1 ? m - 1 : m + 2, `${n} \u00d7 ${m - 1 > 1 ? m - 1 : m + 2} is not ${p}.`]],
+    `${p} \u00f7 ${n} = ${m}, so ${more} has ${m} times as many.`,
+    ["\"How many times as many\" asks how many groups of the smaller amount fit in the bigger amount.", "Divide the bigger amount by the smaller amount.", "Check with multiplication."]);
+  q.meta = { kind, op: "div", a: p, b: n }; return q;
+};
+
+/* Unit 5 \u00b7 factors, primes, multiples, patterns */
+const factorsOf = n => { const f = []; for (let i = 1; i <= n; i++) if (n % i === 0) f.push(i); return f; };
+const isPrime = n => n > 1 && factorsOf(n).length === 2;
+const pairOf = (n, f) => `${f} \u00d7 ${n / f} = ${n}`;
+const richN = t => { for (;;) { const n = R(t === 1 ? 6 : 12, [24, 48, 100][t - 1]); if (factorsOf(n).length >= 5) return n; } };
+G["5-1"] = (t, force) => {
+  const kind = force || pick(t === 1 ? ["list", "is"] : ["list", "is", "not"]), n = richN(t), F = factorsOf(n), mid = F.slice(1, -1), half = Math.ceil(F.length / 2);
+  if (kind === "list") {
+    const j = a => a.join(", "), miss = pick(mid), non = pick([n * 2, ...[2, 3, 4, 5, 6, 7, 8, 9].filter(d => n % d && d < n)]);
+    const q = makeQ("5-1", `Which list shows <b>all</b> the factors of ${n}?`, j(F),
+      [[j(F.filter(f => f !== miss)), `${miss} is missing: ${pairOf(n, miss)}.`],
+       [j(mid), `1 and ${n} are missing. 1 and the number itself are always factors.`],
+       [j([...F, non].sort((a, b) => a - b)), `${non} is not a factor: ${n} \u00f7 ${non} has a remainder${non > n ? `. ${non} is a multiple of ${n}` : ""}.`],
+       [j(F.slice(0, half)), `Only the first factor of each pair is there. Each factor has a partner, like ${pairOf(n, F[1])}.`]],
+      `Find the factor pairs: ${F.slice(0, half).map(f => `${f} \u00d7 ${n / f}`).join(", ")}. The factors are ${j(F)}.`,
+      ["Start with 1 \u00d7 the number.", "Try 2, 3, 4, \u2026 Does each one divide the number with no remainder?", "Write each factor and its partner. Stop when the pairs repeat."], v => v);
+    q.meta = { kind, op: "factorList", n }; return q;
+  }
+  if (kind === "is") {
+    const ans = pick(mid), non = [...new Set([n * 2, n + 1, n - 1, ans + 1, ...[2, 3, 4, 5, 6, 7, 8, 9, 11, 12].filter(d => n % d)])].filter(c => c > 1 && n % c);
+    const q = makeQ("5-1", `Which number is a factor of ${n}?`, ans,
+      shuffle(non).map(c => [c, c > n ? `${c} is bigger than ${n}. A factor is never bigger than the number${c % n ? "" : `; ${c} is a multiple of ${n}`}.` : `${n} \u00f7 ${c} has a remainder, so ${c} is not a factor.`]),
+      `${pairOf(n, ans)}, so ${ans} is a factor of ${n}.`,
+      [`A factor divides ${n} with no remainder.`, "Try each choice: can you make equal groups with nothing left?", "Use multiplication facts you know."]);
+    q.meta = { kind, op: "isFactor", n }; return q;
+  }
+  const ans = pick([2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].filter(d => n % d && d < n));
+  const q = makeQ("5-1", `Which number is <b>not</b> a factor of ${n}?`, ans,
+    shuffle(F).map(f => [f, `${f} is a factor: ${pairOf(n, f)}.`]),
+    `${n} \u00f7 ${ans} has a remainder, so ${ans} is not a factor of ${n}.`,
+    ["Check each choice.", `Does it divide ${n} with no remainder?`, "The one that leaves a remainder is not a factor."]);
+  q.meta = { kind, op: "notFactor", n }; return q;
+};
+const ODD_COMP = [9, 15, 21, 25, 27, 33, 35, 39, 45, 49, 51, 55, 57, 63, 65, 69, 75, 77, 81, 85, 87, 91, 93, 95, 99];
+const compWhy = c => { const f = factorsOf(c)[1]; return `${c} = ${f} \u00d7 ${c / f}, so it has more than two factors: it is composite.`; };
+const ONE = [1, "1 has only one factor, so it is neither prime nor composite."];
+G["5-2"] = (t, force) => {
+  const kind = force || pick(["prime", "composite"]), top = [30, 60, 100][t - 1];
+  const primes = [], comps = []; for (let i = 2; i <= top; i++) (isPrime(i) ? primes : comps).push(i);
+  if (kind === "prime") {
+    const ans = pick(primes.filter(p => t === 1 || p > 10));
+    const wrong = shuffle(t === 1 ? comps : ODD_COMP.filter(c => c <= top)).map(c => [c, compWhy(c)]);
+    if (Math.random() < .4) wrong.unshift(ONE);
+    const q = makeQ("5-2", "Which number is <b>prime</b>?", ans, wrong,
+      `${ans} has exactly two factors: 1 and ${ans}. So it is prime.`,
+      ["A prime number has exactly two factors: 1 and itself.", "For each choice, look for another factor (try 2, 3, 5, 7).", "Careful: odd numbers can be composite too."]);
+    q.meta = { kind, op: "prime" }; return q;
+  }
+  const ans = pick(t === 1 ? comps : ODD_COMP.filter(c => c <= top));
+  const wrong = shuffle(primes).map(p => [p, `${p} has only two factors, 1 and ${p}, so it is prime.`]);
+  if (Math.random() < .4) wrong.unshift(ONE);
+  const q = makeQ("5-2", "Which number is <b>composite</b>?", ans, wrong, compWhy(ans),
+    ["A composite number has more than two factors.", "For each choice, look for a factor other than 1 and itself.", "Try dividing by 2, 3, 5 and 7."]);
+  q.meta = { kind, op: "composite" }; return q;
+};
+G["5-3"] = (t, force) => {
+  const kind = force || pick(["is", "list"]), n = [R(2, 5), R(3, 9), R(6, 12)][t - 1];
+  if (kind === "is") {
+    const ans = n * R(t === 1 ? 2 : 4, t === 3 ? 12 : 10);
+    const cands = [...factorsOf(n).filter(f => f > 1 && f < n), ans + 1, ans - 1, ans + 2, 10 + n, 20 + n, 30 + n, n * 3 + 1, n * 5 - 1, ans + 3, ans - 3, ans + 5].filter(c => c > 1 && c % n);
+    const q = makeQ("5-3", `Which number is a multiple of ${n}?`, ans,
+      [...new Set(cands)].map(c => [c, c < n ? `${c} is a factor of ${n}, not a multiple. Multiples of ${n} are ${n}, ${2 * n}, ${3 * n}, \u2026` : `${c} \u00f7 ${n} has a remainder, so ${c} is not a multiple of ${n}.`]),
+      `${n} \u00d7 ${ans / n} = ${ans}, so ${ans} is a multiple of ${n}.`,
+      [`Multiples of ${n} are the numbers you say when you skip count by ${n}.`, `A multiple of ${n} divides by ${n} with no remainder.`, "Try each choice."]);
+    q.meta = { kind, op: "isMultiple", n }; return q;
+  }
+  const j = a => a.join(", "), first = k => Array.from({ length: k }, (_, i) => n * (i + 1));
+  const q = makeQ("5-3", `Which list shows the first five multiples of ${n}?`, j(first(5)),
+    [[j([1, ...first(4)]), `1 is not a multiple of ${n}. The first multiple of ${n} is ${n} \u00d7 1 = ${n}.`],
+     [j(first(6).filter((_, i) => i !== 3)), `${4 * n} (${n} \u00d7 4) is missing.`],
+     [j(Array.from({ length: 5 }, (_, i) => n + i * (n + 1))), `Skip count by ${n} each time, not by ${n + 1}.`],
+     [j(Array.from({ length: 5 }, (_, i) => n + i * (n - 1))), `Skip count by ${n} each time, not by ${n - 1}.`]],
+    `Multiply ${n} by 1, 2, 3, 4 and 5: ${j(first(5))}.`,
+    [`Start at ${n} \u00d7 1.`, `Skip count by ${n}.`, "Check that every number goes up by the same amount."], v => v);
+  q.meta = { kind, op: "multList", n }; return q;
+};
+const SHAPES = [["\u25b2", "triangle"], ["\u25cf", "circle"], ["\u25a0", "square"], ["\u2605", "star"], ["\u25c6", "diamond"]];
+const shp = s => `${s[0]} ${s[1]}`;
+G["5-4"] = (t, force) => {
+  const kind = force || pick(["next", "rule", "shape"]);
+  if (kind === "shape") {
+    const k = t === 1 ? 3 : pick([3, 4]), all = shuffle(SHAPES), unit = all.slice(0, k), pos = R(t === 1 ? 7 : 10, t === 3 ? 40 : 20);
+    const at = i => unit[(i - 1) % k], show = Array.from({ length: k * 2 }, (_, i) => unit[i % k][0]).join(" ");
+    const q = makeQ("5-4", `The pattern repeats: &nbsp;${show} \u2026<br>What is shape number ${pos}?`, shp(at(pos)),
+      [[shp(at(pos + 1)), `That is shape number ${pos + 1}. Count again.`], [shp(at(pos - 1)), `That is shape number ${pos - 1}. Count again.`], ...all.slice(k).map(s => [shp(s), "That shape is not in the pattern."])],
+      `The pattern repeats every ${k} shapes. ${pos} = ${Math.floor((pos - 1) / k)} \u00d7 ${k} + ${(pos - 1) % k + 1}, so shape ${pos} is the same as shape ${(pos - 1) % k + 1}: ${shp(at(pos))}.`,
+      [`How many shapes are in the part that repeats?`, `Shapes ${k}, ${2 * k}, ${3 * k}, \u2026 end a repeat.`, `Find the last full repeat before shape ${pos}, then count on.`], v => v);
+    q.meta = { kind, op: "shape", unit: unit.map(s => s[1]), pos }; return q;
+  }
+  const mul = t === 3 && Math.random() < .4, sub = !mul && t > 1 && Math.random() < .35;
+  const d = mul ? pick([2, 3]) : t === 1 ? R(2, 10) : R(3, 25);
+  const s = mul ? R(2, 6) : sub ? d * 5 + R(1, 60) : R(1, 50);
+  const seq = Array.from({ length: 5 }, (_, i) => (mul ? s * d ** i : sub ? s - d * i : s + d * i));
+  const step = v => (mul ? v * d : sub ? v - d : v + d), rule = mul ? `Multiply by ${d}` : sub ? `Subtract ${d}` : `Add ${d}`;
+  const shown = seq.slice(0, 4), meta = { kind, seq: shown, rule: [mul ? "mul" : sub ? "sub" : "add", d] };
+  if (kind === "next") {
+    const ans = seq[4], last = shown[3];
+    const q = makeQ("5-4", `What number comes next? &nbsp; ${shown.map(fmt).join(", ")}, ___`, ans,
+      [[step(ans), "That skips a number. Use the rule once."], [mul ? last + (shown[1] - shown[0]) : null, "The pattern does not add the same amount each time. Look at how each number changes."],
+       [sub ? last + d : null, "The numbers are getting smaller, so subtract."], [ans + 1, null], [ans - 1, null], [ans + 10, null]],
+      `The rule is "${rule.toLowerCase()}": ${fmt(last)} \u2192 ${fmt(ans)}.`,
+      ["Look at how the first number changes to the second.", "Check that the same change works for every pair.", "Use the rule on the last number."]);
+    q.meta = { ...meta, op: "seqNext" }; return q;
+  }
+  const diff = shown[1] - shown[0];
+  const q = makeQ("5-4", `Which rule fits the pattern? &nbsp; ${shown.map(fmt).join(", ")}, \u2026`, rule,
+    [mul ? [`Add ${diff}`, `Adding ${diff} works for the first step only: ${shown[1]} + ${diff} = ${shown[1] + diff}, not ${shown[2]}.`] : [`Multiply by 2`, "Multiplying by 2 does not work for every step. The change is the same each time."],
+     [sub ? `Add ${d}` : `Subtract ${d}`, sub ? "The numbers get smaller, so the rule cannot be adding." : "The numbers get bigger, so the rule cannot be subtracting."],
+     [mul ? `Multiply by ${d + 1}` : `${sub ? "Subtract" : "Add"} ${d + 1}`, `Check the first two numbers: ${shown[0]} \u2192 ${shown[1]}.`],
+     [`${mul || !sub ? "Add" : "Subtract"} ${shown[0]}`, "That uses the first number, not the change between numbers."]],
+    `Each number is ${mul ? `${d} times the one before it` : sub ? `${d} less than the one before it` : `${d} more than the one before it`}, so the rule is "${rule.toLowerCase()}".`,
+    ["Look at the change from the first number to the second.", "Check the same change for the next numbers.", "A rule must work for EVERY step."], v => v);
+  q.meta = { ...meta, op: "seqRule" }; return q;
+};
+const ORD = n => n + (n % 10 === 1 && n % 100 !== 11 ? "st" : n % 10 === 2 && n % 100 !== 12 ? "nd" : n % 10 === 3 && n % 100 !== 13 ? "rd" : "th");
+G["5-5"] = (t, force) => {
+  const kind = force || pick(["term", "list"]);
+  if (kind === "term") {
+    const s = R(1, t === 1 ? 10 : 50), d = t === 1 ? R(2, 5) : R(3, 12), n = R(t === 1 ? 5 : 6, t === 3 ? 12 : 8), ans = s + (n - 1) * d;
+    const q = makeQ("5-5", `Start at ${s}. The rule is "add ${d}". What is the ${ORD(n)} number in the pattern?`, ans,
+      [[s + n * d, `That is the ${ORD(n + 1)} number. The 1st number is ${s}, so you add ${d} only ${n - 1} times.`], [n * d, `That is ${n} \u00d7 ${d}. The pattern starts at ${s}, not at 0.`], [s + (n - 2) * d, `That is the ${ORD(n - 1)} number. Count again.`], [s + n, `That adds ${n}. Add ${d} each time.`]],
+      `The 1st number is ${s}. Each next number adds ${d}, so the ${ORD(n)} number is ${s} + ${n - 1} \u00d7 ${d} = ${ans}.`,
+      [`Write the 1st number: ${s}.`, `Add ${d} to get each next number.`, `Count the numbers until you reach the ${ORD(n)}.`]);
+    q.meta = { kind, op: "term", s, d, n }; return q;
+  }
+  const mul = t > 1 && Math.random() < .45, s = mul ? R(2, 5) : R(1, 30), d = mul ? pick([2, 3]) : R(2, t === 1 ? 6 : 15);
+  const make = (a, f) => Array.from({ length: 4 }, (_, i) => f(a, i)).join(", ");
+  const ans = make(s, (a, i) => (mul ? a * d ** i : a + d * i)), say = mul ? `multiply by ${d}` : `add ${d}`;
+  const q = makeQ("5-5", `Which numbers follow the rule "start at ${s}, ${say}"?`, ans,
+    [[mul ? make(s, (a, i) => a + d * i) : make(s, (a, i) => a * d ** i), mul ? `That adds ${d}. The rule says multiply.` : `That multiplies. The rule says add.`],
+     [make(d, (a, i) => (mul ? a * s ** i : a + s * i)), `The start number and the rule number are swapped. Start at ${s}.`],
+     [mul ? make(s, (a, i) => a * (d + 1) ** i) : make(s, (a, i) => a + (d + 1) * i), `The rule is ${say}, not ${mul ? "multiply by" : "add"} ${d + 1}.`],
+     [make(s + d, (a, i) => (mul ? a * d ** i : a + d * i)), `The pattern must START at ${s}.`]],
+    `Start at ${s} and ${say} each time: ${ans}.`,
+    [`The 1st number must be ${s}.`, `Use the rule to get the 2nd number: ${say}.`, "Keep using the same rule."], v => v);
+  q.meta = { kind, op: "genList", s, rule: [mul ? "mul" : "add", d] }; return q;
+};
+
+/* 6-1 multiply by multiples of 10, 100, 1,000 */
+G["6-1"] = (t, force) => {
+  const kind = force || pick(t === 1 ? ["calc"] : ["calc", "calc", "missing"]);
+  let a, b, k;
+  do { a = R(2, 9); b = R(1, 9); k = t === 1 ? 1 : t === 2 ? R(1, 2) : R(2, 3); } while (t === 3 && (a * b) % 10 && Math.random() < .5);
+  const fact = a * b, m = b * P10(k), ans = fact * P10(k), zs = `${k} zero${k > 1 ? "s" : ""}`;
+  const zeros = fact % 10 === 0 ? `The fact ${a} \u00d7 ${b} = ${fact} already ends in 0. Keep that 0 AND write ${zs} more.` : `${fmt(m)} has ${zs}, so write ${zs} after ${fact}.`;
+  if (kind === "calc") {
+    const q = makeQ("6-1", `${a} \u00d7 ${fmt(m)} = ?`, ans,
+      [[fact * P10(k - 1), `A zero is missing. ${zeros}`], [fact * P10(k + 1), `There is an extra zero. ${zeros}`], [a + m, "That adds. The sign is \u00d7."], [(fact + a) * P10(k), `${a} \u00d7 ${b} is ${fact}, not ${fact + a}. Check the basic fact.`]],
+      `Use the basic fact ${a} \u00d7 ${b} = ${fact}, then write ${zs}: ${fmt(ans)}.`,
+      [`Find the basic fact: ${a} \u00d7 ${b}.`, `${fmt(m)} = ${b} \u00d7 ${fmt(P10(k))}.`, `Multiply the basic fact by ${fmt(P10(k))}: write ${zs} at the end.`]);
+    q.meta = { kind, op: "mul", a, b: m }; return q;
+  }
+  const q = makeQ("6-1", `${a} \u00d7 ___ = ${fmt(ans)}`, m,
+    [[b * P10(k - 1), `${a} \u00d7 ${fmt(b * P10(k - 1))} = ${fmt(fact * P10(k - 1))}, not ${fmt(ans)}.`], [b * P10(k + 1), `${a} \u00d7 ${fmt(b * P10(k + 1))} = ${fmt(fact * P10(k + 1))}, too big.`], [ans - a, `That subtracts. Think: what number times ${a} makes ${fmt(ans)}?`], [(b + 1) * P10(k), `${a} \u00d7 ${fmt((b + 1) * P10(k))} = ${fmt(a * (b + 1) * P10(k))}, not ${fmt(ans)}.`]],
+    `${a} \u00d7 ${b} = ${fact}, so ${a} \u00d7 ${fmt(m)} = ${fmt(ans)}.`,
+    [`Cover the zeros: which basic fact with ${a} gives the front digits?`, "Count the zeros in the product.", "Put the right number of zeros on the missing factor."]);
+  q.meta = { kind, op: "missing", a, prod: ans }; return q;
+};
+// [code, title, topic] \u2014 menus show the title under its topic (no lesson numbers)
 const LESSONS = [
-  ["2-1", "Understand the Structure of Multi-Digit Numbers"],
-  ["2-2", "Read and Write Numbers to One Million"],
-  ["2-3", "Compare Multi-Digit Numbers"],
-  ["2-4", "Round Multi-Digit Numbers"],
-  ["3-3", "Understand an Addition Algorithm"],
-  ["3-4", "Addition Algorithm Involving Regrouping"],
-  ["3-6", "Understand a Subtraction Algorithm"],
+  ["2-1", "Understand the Structure of Multi-Digit Numbers", "Place value"],
+  ["2-2", "Read and Write Numbers to One Million", "Reading and writing numbers"],
+  ["2-3", "Compare Multi-Digit Numbers", "Comparing and ordering"],
+  ["2-4", "Round Multi-Digit Numbers", "Rounding"],
+  ["3-3", "Understand an Addition Algorithm", "Adding and subtracting"],
+  ["3-4", "Addition Algorithm Involving Regrouping", "Adding and subtracting"],
+  ["3-6", "Understand a Subtraction Algorithm", "Adding and subtracting"],
+  ["3-7", "Subtraction Algorithm Involving Regrouping", "Adding and subtracting"],
+  ["3-8", "Solve Multi-Step Problems", "Word problems"],
+  ["4-1", "Understand Comparing with Multiplication", "Multiplication as comparison"],
+  ["4-2", "Represent Comparison Problems", "Multiplication as comparison"],
+  ["4-3", "Solve Comparison Problems Using Multiplication", "Multiplication as comparison"],
+  ["4-4", "Solve Comparison Problems Using Division", "Multiplication as comparison"],
+  ["5-1", "Understand Factors of a Number", "Factors and multiples"],
+  ["5-2", "Understand Prime and Composite Numbers", "Factors and multiples"],
+  ["5-3", "Understand Multiples", "Factors and multiples"],
+  ["5-4", "Number or Shape Patterns", "Patterns"],
+  ["5-5", "Generate a Pattern", "Patterns"],
+  ["6-1", "Multiply by Multiples of 10, 100, or 1,000", "Multiplying"],
 ];
 // Skills = one kind of question inside a lesson ("lesson:kind"), grouped by topic for the menus.
 const SKILLS = [
@@ -949,14 +1279,40 @@ const SKILLS = [
   ["3-3:calc", "Adding and subtracting", "Add without regrouping"],
   ["3-4:calc", "Adding and subtracting", "Add with regrouping"],
   ["3-6:calc", "Adding and subtracting", "Subtract without regrouping"],
+  ["3-7:calc", "Adding and subtracting", "Subtract with regrouping (also across zeros)"],
   ["3-3:story", "Word problems", "Addition word problems"],
   ["3-4:story", "Word problems", "Addition word problems with regrouping"],
   ["3-6:story", "Word problems", "Subtraction word problems"],
+  ["3-7:story", "Word problems", "Subtraction word problems with regrouping"],
+  ["3-8:multi", "Word problems", "Two-step word problems"],
+  ["4-1:sentence", "Multiplication as comparison", "Equation to comparison sentence"],
+  ["4-1:equation", "Multiplication as comparison", "Comparison sentence to equation"],
+  ["4-1:find", "Multiplication as comparison", "Find the number that is ___ times as many"],
+  ["4-2:times", "Multiplication as comparison", "Write the equation: times as many"],
+  ["4-2:divide", "Multiplication as comparison", "Write the equation: find the smaller amount"],
+  ["4-3:times", "Multiplication as comparison", "Solve: times as many (multiply)"],
+  ["4-3:more", "Multiplication as comparison", "Solve: how many more?"],
+  ["4-4:smaller", "Multiplication as comparison", "Solve: find the smaller amount (divide)"],
+  ["4-4:howMany", "Multiplication as comparison", "Solve: how many times as many?"],
+  ["5-1:list", "Factors and multiples", "List all the factors"],
+  ["5-1:is", "Factors and multiples", "Which number is a factor?"],
+  ["5-1:not", "Factors and multiples", "Which number is not a factor?"],
+  ["5-2:prime", "Factors and multiples", "Find the prime number"],
+  ["5-2:composite", "Factors and multiples", "Find the composite number"],
+  ["5-3:is", "Factors and multiples", "Which number is a multiple?"],
+  ["5-3:list", "Factors and multiples", "The first five multiples"],
+  ["5-4:next", "Patterns", "What number comes next?"],
+  ["5-4:rule", "Patterns", "Find the rule"],
+  ["5-4:shape", "Patterns", "Repeating shape patterns"],
+  ["5-5:term", "Patterns", "Find a number far along the pattern"],
+  ["5-5:list", "Patterns", "Make a pattern from a rule"],
+  ["6-1:calc", "Multiplying", "Multiply by multiples of 10, 100, 1,000"],
+  ["6-1:missing", "Multiplying", "Find the missing factor"],
 ].map(([id, topic, name]) => ({ id, topic, name }));
 GRADES["4"] = { name: "Grade 4", lessons: LESSONS, skills: SKILLS, gen: G };
 })();
 
-/* ================= Grade 5 \u00b7 Unit 2 (volume) and Unit 3 (place value, decimals) ================= */
+/* ================= Grade 5 \u00b7 Units 2\u20136 (volume, place value, decimals, add/subtract decimals, powers of 10, multiplying) \u2014 up to week 10 ================= */
 (() => {
 const G = {};
 
@@ -1309,18 +1665,304 @@ G["3-4"] = (t, force) => {
   q.meta = { kind: "order", ms: up.map(n => n[0]) }; return q;
 };
 
+/* ---- 3-5 Round Decimals ---- */
+const RPL = ["whole number", "tenth", "hundredth"];
+const roundM = (m, r) => Math.round(m / P10(3 - r)) * P10(3 - r);
+G["3-5"] = (t, force) => {
+  const kind = force || (t === 1 ? "round" : pick(["round", "round", "which"]));
+  const r = t === 1 ? pick([0, 1]) : t === 2 ? pick([1, 2]) : pick([0, 1, 2]), unit = P10(3 - r), W = (t === 1 ? R(0, 20) : R(0, 99)) || (r ? 0 : 1);
+  if (kind === "round") {
+    const p = Math.min(3, r + (t === 1 ? 1 : R(1, 2)));
+    let m;
+    do {
+      let f; do { f = R(1, P10(p) - 1); } while (f % 10 === 0);
+      m = W * 1000 + f * P10(3 - p);
+      if (t === 3 && Math.random() < .4) m = Math.floor(m / (10 * unit)) * 10 * unit + 9 * unit + R(5, 9) * unit / 10 + (p >= r + 2 ? R(1, 9) * unit / 100 : 0);
+    } while (m % unit === 0 || m < unit);
+    const pp = p;
+    const ans = roundM(m, r), lo = Math.floor(m / unit) * unit, hi = lo + unit, k = Math.floor(m / (unit / 10)) % 10;
+    const other = r2 => (r2 >= 0 && r2 < pp && r2 <= 2 ? [fmtDec(roundM(m, r2), r2), `That is rounded to the nearest ${RPL[r2]}. The question asks for the nearest ${RPL[r]}.`] : null);
+    const q = makeQ("3-5", `Round ${fmtDec(m, pp)} to the nearest <b>${RPL[r]}</b>.`, fmtDec(ans, r),
+      [[fmtDec(ans === lo ? hi : lo, r), ans === lo ? `That rounds UP, but the digit to the right is ${k}. Less than 5 means round down.` : `That rounds DOWN, but the digit to the right is ${k}. 5 or more means round up.`],
+       other(r + 1), other(r - 1),
+       ans === hi ? [fmtDec(m + unit, pp), `The digits after the ${RPL[r]}s place must be dropped when you round.`] : null,
+       [fmtDec(ans + unit, r), `That is one ${RPL[r]} too many.`], [ans >= 2 * unit ? fmtDec(ans - 2 * unit, r) : null, `That is two ${RPL[r]}s too few.`]],
+      `Look at the digit to the right of the ${r ? RPL[r] + "s" : "ones"} place: ${k}. ${k >= 5 ? "5 or more, so round up" : "Less than 5, so round down"} \u2192 ${fmtDec(ans, r)}.`,
+      [`Find the ${r ? RPL[r] + "s" : "ones"} digit.`, "Look at the digit just to its right.", "5 or more \u2192 round up. Less than 5 \u2192 round down.", `Drop the digits after the ${r ? RPL[r] + "s" : "ones"} place.`], v => v);
+    q.meta = { kind, op: "dround", r }; return q;
+  }
+  const X = (W || 1) * 1000 + R(r ? 1 : 0, r ? P10(r) - 1 : 0) * unit, step = unit / 10, pp = r + 1, s = v => fmtDec(v, pp);
+  let off; do { off = R(-5, 4); } while (!off);
+  const ans = X + off * step;
+  const rw = v => (v > 0 ? [s(v), `${s(v)} rounds to ${fmtDec(roundM(v, r), r)}, not ${fmtDec(X, r)}.`] : null);
+  const q = makeQ("3-5", `Which number rounds to ${fmtDec(X, r)} when rounded to the nearest <b>${RPL[r]}</b>?`, s(ans),
+    [rw(X + R(5, 9) * step), rw(X - R(6, 9) * step), rw(X + unit + R(-4, 4) * step), rw(X - unit + R(-4, 4) * step), rw(X + 2 * unit + step), rw(X - 2 * unit - step)],
+    `${s(ans)} is between ${s(X - 5 * step)} and ${s(X + 4 * step)}, so it rounds to ${fmtDec(X, r)}.`,
+    [`Numbers that round to ${fmtDec(X, r)} are from ${s(X - 5 * step)} up to ${s(X + 4 * step)}.`, `Round each choice to the nearest ${RPL[r]}.`, `Find the one that becomes ${fmtDec(X, r)}.`], v => v);
+  q.meta = { kind, op: "droundWhich", r, X }; return q;
+};
+
+/* ---- Unit 4 \u00b7 add and subtract decimals ---- */
+// A decimal is [m, p]: m thousandths, p places shown. Digit-wise slips use the thousandths digits.
+function rDec(wMax, p) { let f; do { f = R(1, P10(p) - 1); } while (f % 10 === 0); return [R(0, wMax) * 1000 + f * P10(3 - p), p]; }
+const ds = ([m, p]) => fmtDec(m, p);
+const digitWise = (a, b, f) => { const x = digitsOf(a), y = digitsOf(b), n = Math.max(x.length, y.length); return fromDigits(Array.from({ length: n }, (_, i) => f(x[i] || 0, y[i] || 0))); };
+function rightAligned(A, B, op) {      // digits lined up on the right instead of at the point
+  const p = Math.max(A[1], B[1]), a = A[0] / P10(3 - A[1]), b = B[0] / P10(3 - B[1]), v = op === "+" ? a + b : a - b;
+  return A[1] === B[1] || v <= 0 ? null : fmtDec(v * P10(3 - p), p);
+}
+const DEC_STEPS = op => ["Line up the decimal points.", "Write zeros so both numbers have the same number of decimal places.", `${op === "+" ? "Add" : "Subtract"} from the right, regrouping when you need to.`, "Put the decimal point in the answer straight under the other points."];
+const ADD_DEC = [
+  "A melon has a mass of {a} kg and a pineapple has a mass of {b} kg. What is their total mass, in kg?",
+  "Huda ran {a} km on Monday and {b} km on Tuesday. How far did she run in all, in km?",
+  "A jug holds {a} L of juice and a bottle holds {b} L. How many liters is that altogether?",
+  "A red ribbon is {a} m long and a blue ribbon is {b} m long. How long are they together, in m?",
+];
+const SUB_DEC = [
+  "A ribbon is {a} m long. Sara cuts off {b} m. How long is the ribbon now, in m?",
+  "A bag of rice has a mass of {a} kg. Ali uses {b} kg. How many kg are left?",
+  "A pool is {a} m deep at one end and {b} m deep at the other end. How much deeper is the deep end, in m?",
+  "A tank had {a} L of water. {b} L were used. How many liters are left?",
+];
+function decAddQ(lesson, kind, A, B, st) {
+  const p = Math.max(A[1], B[1]), m = A[0] + B[0], ans = fmtDec(m, p), u = P10(3 - p);
+  const fa = (A[0] % 1000) / u + (B[0] % 1000) / u;
+  const text = st ? st.replace("{a}", ds(A)).replace("{b}", ds(B)) : `${ds(A)} + ${ds(B)} = ?`;
+  const q = makeQ(lesson, text, ans,
+    [[rightAligned(A, B, "+"), `The digits were lined up on the right, not at the decimal point. Write ${ds(A[1] < B[1] ? A : B)} as ${fmtDec((A[1] < B[1] ? A : B)[0], p)} first.`],
+     [fa >= P10(p) ? `${Math.floor(A[0] / 1000) + Math.floor(B[0] / 1000)}.${fa}` : null, `The decimal parts make ${fa} ${DPLACE[p]}, which is more than 1 whole. Regroup ${P10(p)} ${DPLACE[p]} as 1 whole.`],
+     [digitWise(A[0], B[0], (x, y) => (x + y) % 10) !== m ? fmtDec(digitWise(A[0], B[0], (x, y) => (x + y) % 10), p) : null, "You forgot to regroup. When a place adds up to 10 or more, carry 1 to the next place on the left."],
+     [fmtDec(Math.abs(A[0] - B[0]), p), "That is the difference. The question asks you to ADD."],
+     [fmtDec(m + u, p), `Check the ${DPLACE[p]} place again.`], [m > u ? fmtDec(m - u, p) : null, `Check the ${DPLACE[p]} place again.`], [fmtDec(m + 1000, p), "That is 1 too many. Check the ones place."]],
+    `Line up the decimal points and add: ${ds(A)} + ${ds(B)} = ${ans}.`, DEC_STEPS("+"), v => v);
+  q.meta = { kind, op: "dadd", a: A[0], b: B[0] }; return q;
+}
+function decSubQ(lesson, kind, A, B, st) {
+  const p = Math.max(A[1], B[1]), m = A[0] - B[0], ans = fmtDec(m, p), u = P10(3 - p);
+  const text = st ? st.replace("{a}", ds(A)).replace("{b}", ds(B)) : `${ds(A)} \u2212 ${ds(B)} = ?`;
+  const big = digitWise(A[0], B[0], (x, y) => Math.abs(x - y)), noDec = digitWise(A[0], B[0], (x, y) => (x < y ? x + 10 : x) - y);
+  const q = makeQ(lesson, text, ans,
+    [[A[1] === 0 ? `${Math.floor(A[0] / 1000) - Math.floor(B[0] / 1000)}.${String(B[0] % 1000).padStart(3, "0").slice(0, B[1])}` : null, `The decimal part was just brought down. Write ${ds(A)} as ${fmtDec(A[0], p)} and subtract every place.`],
+     [big !== m ? fmtDec(big, p) : null, "You took the smaller digit from the bigger one in each place. When the top digit is smaller, regroup."],
+     [rightAligned(A, B, "\u2212"), `The digits were lined up on the right, not at the decimal point. Write both numbers with ${p} decimal places first.`],
+     [noDec !== m ? fmtDec(noDec, p) : null, "You regrouped, but did not take 1 away from the place you regrouped from."],
+     [fmtDec(A[0] + B[0], p), "That is the sum. The question asks you to SUBTRACT."],
+     [fmtDec(m + u, p), `Check the ${DPLACE[p]} place again.`], [m > u ? fmtDec(m - u, p) : null, `Check the ${DPLACE[p]} place again.`]],
+    `Line up the decimal points and subtract: ${ds(A)} \u2212 ${ds(B)} = ${ans}.`, DEC_STEPS("\u2212"), v => v);
+  q.meta = { kind, op: "dsub", a: A[0], b: B[0] }; return q;
+}
+const pair = (mk, ok) => { for (;;) { const A = mk(), B = mk(); if (ok(A, B)) return [A, B]; } };
+const carries = (A, B) => digitWise(A[0], B[0], (x, y) => (x + y) % 10) !== A[0] + B[0];
+const borrows = (A, B) => digitWise(A[0], B[0], (x, y) => x - y) !== A[0] - B[0] || digitWise(A[0], B[0], (x, y) => Math.abs(x - y)) !== A[0] - B[0];
+G["4-2"] = (t, force) => {
+  const kind = force || pick(["grid", "tenths"]);
+  if (kind === "grid") {
+    let a, b; do { a = R(10, 60); b = R(5, 95 - a); } while ((a + b) % 10 === 0);
+    const s = a + b, ans = fmtDec(s * 10, 2);
+    const q = makeQ("4-2", `On a hundredths grid, ${a} squares are blue and ${b} squares are green. What decimal names all the shaded squares?`, ans,
+      [[String(s), "That is the number of squares. Each square is one hundredth of the grid."], [`${Math.floor(s / 10)}.${s % 10}`, `${s} hundredths is less than 1 whole. ${s} squares out of 100 is 0.${s}.`], [`0.0${s}`, "That would be thousandths. Each square is one hundredth."], [fmtDec(a * 10, 2), "That is only the blue squares. Add the green squares too."]],
+      `${a} + ${b} = ${s} squares. ${s} hundredths = ${ans}.`,
+      ["The grid has 100 squares. One square is 0.01.", "Add the blue and green squares.", "Write the total as hundredths."], v => v);
+    q.meta = { kind, op: "dadd", a: a * 10, b: b * 10 }; return q;
+  }
+  const [A, B] = pair(() => rDec(t === 1 ? 0 : 9, 1), (A, B) => carries(A, B) || t === 1);
+  return decAddQ("4-2", kind, A, B);
+};
+G["4-3"] = (t, force) => {
+  const w = [0, 9, 99][t - 1], X = rDec(w, 1), Y = rDec(w, 2), [A, B] = Math.random() < .5 ? [X, Y] : [Y, X];
+  return decAddQ("4-3", force || "mixed", A, B);
+};
+G["4-4"] = (t, force) => {
+  const kind = force || (t === 3 ? pick(["calc", "story"]) : "calc"), w = [9, 50, 99][t - 1];
+  const [A, B] = pair(() => rDec(w, pick([1, 2])), (A, B) => carries(A, B));
+  return decAddQ("4-4", kind, A, B, kind === "story" ? pick(ADD_DEC) : null);
+};
+G["4-5"] = (t, force) => {
+  const kind = force || pick(["grid", "tenths"]);
+  if (kind === "grid") {
+    let a, b; do { a = R(30, 99); b = R(5, a - 5); } while ((a - b) % 10 === 0);
+    const s = a - b, ans = fmtDec(s * 10, 2);
+    const q = makeQ("4-5", `On a hundredths grid, ${a} squares are shaded. Then ${b} of the shaded squares are crossed out. What decimal names the shaded squares that are left?`, ans,
+      [[String(s), "That is the number of squares. Each square is one hundredth of the grid."], [fmtDec((a + b) * 10 > 990 ? 10 : (a + b) * 10, 2), "That adds. Crossing out means take away."], [`0.0${s}`, "That would be thousandths. Each square is one hundredth."], [fmtDec(b * 10, 2), "That is the crossed-out part. Find what is LEFT."]],
+      `${a} \u2212 ${b} = ${s} squares. ${s} hundredths = ${ans}.`,
+      ["The grid has 100 squares. One square is 0.01.", "Take the crossed-out squares away from the shaded squares.", "Write what is left as hundredths."], v => v);
+    q.meta = { kind, op: "dsub", a: a * 10, b: b * 10 }; return q;
+  }
+  const [A, B] = pair(() => rDec(t === 1 ? 9 : 20, 1), (A, B) => A[0] > B[0] && (t === 1 || borrows(A, B)));
+  return decSubQ("4-5", kind, A, B);
+};
+G["4-7"] = (t, force) => {
+  const kind = force || pick(t === 1 ? ["calc", "whole"] : ["calc", "whole", "story"]), w = [9, 50, 99][t - 1];
+  if (kind === "whole") {
+    const A = [R(t === 1 ? 2 : 5, t === 1 ? 9 : w) * 1000, 0];
+    let B; do { B = rDec(Math.floor(A[0] / 1000) - 1, pick([1, 2])); } while (B[0] >= A[0]);
+    return decSubQ("4-7", kind, A, B);
+  }
+  const [A, B] = pair(() => rDec(w, pick([1, 2])), (A, B) => A[0] > B[0] && A[1] !== B[1] && borrows(A, B));
+  return decSubQ("4-7", kind, A, B, kind === "story" ? pick(SUB_DEC) : null);
+};
+G["4-8"] = (t, force) => {
+  const kind = force || pick(["missing", "check"]), w = [9, 20, 99][t - 1];
+  if (kind === "missing") {
+    const [A, B] = pair(() => rDec(w, pick([1, 2])), (A, B) => A[1] !== B[1] || carries(A, B)), C = [A[0] + B[0], Math.max(A[1], B[1])];
+    const q = decSubQ("4-8", kind, C, B);
+    q.text = `___ + ${ds(B)} = ${ds(C)}`;
+    q.explain = `Think of subtraction: ${ds(C)} \u2212 ${ds(B)} = ${ds([A[0], C[1]])}. Check: ${ds([A[0], C[1]])} + ${ds(B)} = ${ds(C)}.`;
+    q.steps = ["The missing number plus " + ds(B) + " makes " + ds(C) + ".", "Use subtraction to find a missing addend.", ...DEC_STEPS("\u2212").slice(0, 2)];
+    q.meta = { kind, op: "dmissing", b: B[0], c: C[0] }; return q;
+  }
+  const add = Math.random() < .5, [A, B] = pair(() => rDec(w, pick([1, 2])), (A, B) => A[1] !== B[1] && (add || A[0] > B[0]));
+  const p = Math.max(A[1], B[1]), m = add ? A[0] + B[0] : A[0] - B[0], sign = add ? "+" : "\u2212", eq = v => `${ds(A)} ${sign} ${ds(B)} = ${v}`;
+  const ra = rightAligned(A, B, sign);
+  const q = makeQ("4-8", "Which calculation is correct?", eq(fmtDec(m, p)),
+    [[ra ? eq(ra) : null, "The digits were lined up on the right, not at the decimal points."], [eq(fmtDec(m + P10(3 - p), p)), `Check the ${DPLACE[p]} place again.`], [eq(fmtDec(m + 100, p)), "Check the tenths place again."], [m > 1000 ? eq(fmtDec(m - 1000, p)) : eq(fmtDec(m + 1000, p)), "Check the ones place again."], [eq(fmtDec(m + 2 * P10(3 - p), p)), null]],
+    `Line up the decimal points: ${eq(fmtDec(m, p))}.`,
+    ["Line up the decimal points for each calculation.", "Write zeros so the numbers have the same number of decimal places.", "Work out the answer, then compare with each choice."], v => v);
+  q.meta = { kind, op: "deqTrue" }; return q;
+};
+
+/* ---- Unit 5 \u00b7 powers of 10 and multiplying whole numbers ---- */
+const E10 = k => `10<sup>${k}</sup>`;
+G["5-1"] = (t, force) => {
+  const kind = force || pick(["value", "exp", "expanded"]), k = [R(2, 4), R(3, 5), R(4, 6)][t - 1];
+  if (kind === "value") {
+    const q = makeQ("5-1", `What is the value of ${E10(k)}?`, P10(k),
+      [[10 * k, `That is 10 \u00d7 ${k}. The exponent ${k} means ${k} tens multiplied: ${Array(k).fill(10).join(" \u00d7 ")}.`], [P10(k - 1), `That has ${k - 1} zeros. ${E10(k)} has ${k} zeros.`], [P10(k + 1), `That has ${k + 1} zeros. ${E10(k)} has ${k} zeros.`], [k * 100, null]],
+      `${E10(k)} = ${Array(k).fill(10).join(" \u00d7 ")} = ${fmt(P10(k))}.`,
+      ["The base 10 is the number being multiplied.", `The exponent ${k} tells how many 10s are multiplied.`, "Each 10 adds one zero."]);
+    q.meta = { kind, op: "pow", k }; return q;
+  }
+  if (kind === "exp") {
+    const q = makeQ("5-1", `How do you write ${fmt(P10(k))} as a power of 10?`, E10(k),
+      [[E10(k + 1), `${E10(k + 1)} has ${k + 1} zeros. Count the zeros in ${fmt(P10(k))}.`], [E10(k - 1), `${E10(k - 1)} has ${k - 1} zeros. Count the zeros in ${fmt(P10(k))}.`], [`${k}<sup>10</sup>`, "The base and the exponent are swapped. The base is 10."], [`10 \u00d7 ${k}`, `10 \u00d7 ${k} = ${10 * k}, not ${fmt(P10(k))}.`]],
+      `${fmt(P10(k))} has ${k} zeros, so it is ${E10(k)}.`,
+      [`Count the zeros in ${fmt(P10(k))}.`, "The number of zeros is the exponent.", "The base is always 10."], v => v);
+    q.meta = { kind, op: "powExp", k }; return q;
+  }
+  const e = shuffle([0, 1, 2, 3, 4, 5].slice(0, t + 3)).slice(0, 3).sort((a, b) => b - a), d = e.map(() => R(1, 9)), ans = e.reduce((s, x, i) => s + d[i] * P10(x), 0);
+  const terms = e.map((x, i) => `${d[i]} \u00d7 ${E10(x)}`).join(" + ");
+  const q = makeQ("5-1", `What is the standard form of ${terms}?`, ans,
+    [[Number(d.join("")), "The zeros were left out. Each exponent tells the place of its digit."], [ans * 10, "Every digit moved one place to the left. 10<sup>0</sup> is the ones place."], [e.reduce((s, x, i) => s + d[i] * 10 * x, 0) || null, "That multiplies each digit by 10 \u00d7 the exponent. The exponent tells how many 10s."], [ans + P10(e[0]), null], [ans - P10(e[2]) || null, null]],
+    `${e.map((x, i) => `${d[i]} \u00d7 ${fmt(P10(x))} = ${fmt(d[i] * P10(x))}`).join(", ")}. Together: ${fmt(ans)}.`,
+    ["10<sup>0</sup> = 1, 10<sup>1</sup> = 10, 10<sup>2</sup> = 100, 10<sup>3</sup> = 1,000 \u2026", "Find the value of each part.", "Add the parts. Use 0 for any empty place."]);
+  q.meta = { kind, op: "expanded" }; return q;
+};
+G["5-2"] = (t, force) => {
+  const kind = force || pick(t === 1 ? ["calc"] : ["calc", "exp"]);
+  let a, k; do { a = t === 1 ? R(2, 9) : t === 2 ? R(11, 99) : pick([R(11, 99), R(2, 9) * 10, R(101, 999)]); k = R(1, 4); } while (a * P10(k) >= 1e6);
+  const ans = a * P10(k), z = (String(a).match(/0*$/) || [""])[0].length;
+  if (kind === "calc") {
+    const form = Math.random() < .5 ? E10(k) : fmt(P10(k));
+    const q = makeQ("5-2", `${fmt(a)} \u00d7 ${form} = ?`, ans,
+      [[a * P10(k - 1), `A zero is missing. Multiplying by ${fmt(P10(k))} writes ${k} zero${k > 1 ? "s" : ""} after ${fmt(a)}.`], [ans * 10 < 1e6 ? ans * 10 : null, `There is an extra zero. Multiplying by ${fmt(P10(k))} writes ${k} zero${k > 1 ? "s" : ""}.`], [a * k === ans ? null : a * k, `That multiplies by the exponent ${k}. ${E10(k)} is ${fmt(P10(k))}.`], [a + P10(k), "That adds. The sign is \u00d7."], [ans * 100 < 1e6 ? ans * 100 : null, null]],
+      `${fmt(a)} \u00d7 ${fmt(P10(k))}: every digit moves ${k} place${k > 1 ? "s" : ""} to the left, so ${fmt(ans)}.`,
+      [`${form} = ${fmt(P10(k))}${form === E10(k) ? "" : ` = ${E10(k)}`}.`, `Multiplying by ${fmt(P10(k))} moves every digit ${k} place${k > 1 ? "s" : ""} to the left.`, "Fill the empty places with zeros."]);
+    q.meta = { kind, op: "mul", a, b: P10(k) }; return q;
+  }
+  const q = makeQ("5-2", `${fmt(a)} \u00d7 10<sup>?</sup> = ${fmt(ans)}. What is the missing exponent?`, k,
+    [[z ? k + z : null, `That counts ALL the zeros in ${fmt(ans)}. ${fmt(a)} already has ${z} zero${z > 1 ? "s" : ""} of its own.`], [k + 1, `${fmt(a)} \u00d7 ${E10(k + 1)} = ${fmt(a * P10(k + 1))}.`], [k - 1 || null, `${fmt(a)} \u00d7 ${E10(k - 1)} = ${fmt(a * P10(k - 1))}.`], [k + 2, null], [P10(k) < 1e6 ? P10(k) : null, `That is the value of the power. The question asks for the exponent.`]],
+    `${fmt(ans)} is ${fmt(a)} with ${k} more zero${k > 1 ? "s" : ""}, so the exponent is ${k}.`,
+    [`Compare ${fmt(a)} with ${fmt(ans)}.`, "How many places did the digits move to the left?", "That number is the exponent."]);
+  q.meta = { kind, op: "missExp", a, prod: ans }; return q;
+};
+const PP = (a, b) => { const x = Math.floor(a / 10) * 10, y = a % 10, u = Math.floor(b / 10) * 10, v = b % 10; return [[x, u], [x, v], [y, u], [y, v]].map(([p, q]) => ({ p, q, v: p * q })); };
+G["5-5"] = (t, force) => {
+  const kind = force || pick(["missing", "calc"]);
+  let a, b; do { a = R(t === 1 ? 11 : 21, t === 3 ? 99 : 69); b = R(t === 1 ? 11 : 21, t === 3 ? 99 : 59); } while (a % 10 === 0 || b % 10 === 0);
+  const parts = PP(a, b), ans = a * b;
+  if (kind === "missing") {
+    const h = R(0, 3), P = parts[h], shown = parts.filter((_, i) => i !== h).map(x => fmt(x.v));
+    const q = makeQ("5-5", `To find ${a} \u00d7 ${b}, Huda breaks both numbers into tens and ones. Three of her partial products are ${shown.join(", ")}. What is the fourth partial product?`, P.v,
+      [[P.v % 10 === 0 && P.v / 10 !== P.v ? P.v / 10 : null, `A zero is missing: ${P.p} \u00d7 ${P.q} = ${fmt(P.v)}.`], [P.v * 10, `There is an extra zero: ${P.p} \u00d7 ${P.q} = ${fmt(P.v)}.`], [ans, `That is the whole product ${a} \u00d7 ${b}, not one partial product.`], [h === 0 ? (P.p / 10) * (P.q / 10) : null, `Tens \u00d7 tens needs two zeros: ${P.p} \u00d7 ${P.q} = ${fmt(P.v)}.`], [P.v + 10, null]],
+      `The four partial products are ${parts.map(x => `${x.p} \u00d7 ${x.q} = ${fmt(x.v)}`).join(", ")}. The missing one is ${fmt(P.v)}.`,
+      [`Break ${a} into ${parts[0].p} + ${parts[2].p} and ${b} into ${parts[0].q} + ${parts[1].q}.`, "Multiply each part of one number by each part of the other: 4 partial products.", "Find which one is not in the list."]);
+    q.meta = { kind, op: "ppMissing", a, b, shown: parts.filter((_, i) => i !== h).map(x => x.v) }; return q;
+  }
+  const q = makeQ("5-5", `${a} \u00d7 ${b} = ?`, ans,
+    [[parts[0].v + parts[3].v, `Only tens \u00d7 tens and ones \u00d7 ones were added. ${parts[1].p} \u00d7 ${parts[1].q} and ${parts[2].p} \u00d7 ${parts[2].q} are missing.`], [ans - parts[1].v, `The partial product ${parts[1].p} \u00d7 ${parts[1].q} = ${parts[1].v} is missing.`], [ans - parts[2].v, `The partial product ${parts[2].p} \u00d7 ${parts[2].q} = ${parts[2].v} is missing.`], [ans + 100, null], [ans - 10, null]],
+    `Partial products: ${parts.map(x => fmt(x.v)).join(" + ")} = ${fmt(ans)}.`,
+    [`Break ${a} and ${b} into tens and ones.`, "Find the 4 partial products: tens \u00d7 tens, tens \u00d7 ones, ones \u00d7 tens, ones \u00d7 ones.", "Add the partial products."]);
+  q.meta = { kind, op: "mul", a, b }; return q;
+};
+function algoQ(lesson, kind, a, b, st) {
+  const ans = a * b, v = b % 10, u = Math.floor(b / 10);
+  const text = st ? st.replace("{a}", fmt(a)).replace("{b}", fmt(b)) : `${fmt(a)} \u00d7 ${fmt(b)} = ?`;
+  const q = makeQ(lesson, text, ans,
+    [[a * v + a * u, `The second row needs a 0 in the ones place: ${fmt(a)} \u00d7 ${u} tens = ${fmt(a * u * 10)}, not ${fmt(a * u)}.`], [a * (b + 1), `That is ${b + 1} groups of ${fmt(a)}, one group too many.`], [a * (b - 1), `That is ${b - 1} groups of ${fmt(a)}, one group too few.`], [ans + 100, null], [ans - 1000 > 0 ? ans - 1000 : ans + 1000, null]],
+    `Row 1: ${fmt(a)} \u00d7 ${v} = ${fmt(a * v)}. Row 2: ${fmt(a)} \u00d7 ${u * 10} = ${fmt(a * u * 10)}. Add: ${fmt(ans)}.`,
+    [st ? `This is a multiplying problem: ${fmt(a)} \u00d7 ${fmt(b)}.` : "Write the bigger number on top.", `Row 1: multiply ${fmt(a)} by the ones digit, ${v}.`, `Row 2: write a 0 in the ones place, then multiply ${fmt(a)} by the tens digit, ${u}.`, "Add the two rows."]);
+  q.meta = { kind, op: "mul", a, b }; return q;
+}
+G["5-6"] = (t, force) => {
+  const kind = force || pick(["calc", "row"]), a = t === 1 ? R(12, 99) : R(102, 999);
+  let b; do { b = R(t === 1 ? 12 : 21, 99); } while (b % 10 === 0);
+  if (kind === "calc") return algoQ("5-6", kind, a, b);
+  const u = Math.floor(b / 10), v = b % 10, row = a * u * 10;
+  const q = makeQ("5-6", `In the standard algorithm for ${fmt(a)} \u00d7 ${b}, what number goes in the second row (${fmt(a)} \u00d7 the tens digit)?`, row,
+    [[a * u, `The tens digit ${u} means ${u * 10}, so write a 0 in the ones place: ${fmt(row)}.`], [a * v, `That is the first row (${fmt(a)} \u00d7 ${v} ones).`], [a * b, "That is the final product, not the second row."], [row + 10 * a, null]],
+    `The tens digit of ${b} is ${u}, which means ${u * 10}. ${fmt(a)} \u00d7 ${u * 10} = ${fmt(row)}.`,
+    [`Find the tens digit of ${b}.`, "The tens digit stands for tens, so the row starts with a 0 in the ones place.", `Multiply ${fmt(a)} by the tens digit.`]);
+  q.meta = { kind, op: "row", a, b }; return q;
+};
+const MUL_STORY = [
+  "A school orders {b} boxes of pencils. Each box has {a} pencils. How many pencils does the school get?",
+  "A theater has {b} rows with {a} seats in each row. How many seats are there?",
+  "A truck carries {a} kg of fruit on each trip. It makes {b} trips. How many kg does it carry in all?",
+  "A factory makes {a} toys every day. How many toys does it make in {b} days?",
+];
+G["5-7"] = (t, force) => {
+  const kind = force || (t === 3 ? pick(["calc", "story"]) : "calc"), a = t === 1 ? R(102, 999) : R(1002, t === 2 ? 4999 : 9999);
+  let b; do { b = R(12, t === 1 ? 49 : 99); } while (b % 10 === 0);
+  return algoQ("5-7", kind, a, b, kind === "story" ? pick(MUL_STORY) : null);
+};
+
+/* ---- 6-1 Multiply decimals by powers of 10 ---- */
+const fmtS = (N, s) => { if (s <= 0) return fmt(N * P10(-s)); const t = String(N).padStart(s + 1, "0"); return `${fmt(Number(t.slice(0, -s)))}.${t.slice(-s)}`; };
+G["6-1"] = (t, force) => {
+  const kind = force || pick(t === 1 ? ["calc"] : ["calc", "calc", "missing"]);
+  const s = t === 1 ? R(1, 2) : R(1, 3), k = t === 1 ? R(1, 2) : R(1, 3);
+  let N; do { N = R(t === 1 ? 2 : 11, t === 1 ? 99 : 9999); } while (N % 10 === 0 || N >= P10(s + 2));
+  const d = fmtS(N, s), ans = fmtS(N, s - k), pw = P10(k);
+  if (kind === "calc") {
+    const form = t === 3 && Math.random() < .5 ? E10(k) : fmt(pw);
+    const q = makeQ("6-1", `${d} \u00d7 ${form} = ?`, ans,
+      [[fmtS(N, s - k + 1), `The point moved only ${k - 1} place${k - 1 === 1 ? "" : "s"}. Multiplying by ${fmt(pw)} moves it ${k} place${k > 1 ? "s" : ""} to the right.`], [fmtS(N, s - k - 1), `The point moved ${k + 1} places. Multiplying by ${fmt(pw)} moves it ${k}.`], [fmtS(N, s + k), "The point moved to the LEFT. Multiplying by a power of 10 makes the number bigger."], [`${d}${"0".repeat(k)}`, "Writing zeros after the decimal part does not change the value. Move the decimal point instead."]],
+      `${fmt(pw)} has ${k} zero${k > 1 ? "s" : ""}, so move the decimal point ${k} place${k > 1 ? "s" : ""} to the right: ${ans}.`,
+      [`${form === E10(k) ? `${E10(k)} = ${fmt(pw)}. ` : ""}Count the zeros in ${fmt(pw)}.`, "Multiplying by 10, 100 or 1,000 moves the decimal point to the right, once for each zero.", "Write zeros if you run out of digits."], v => v);
+    q.meta = { kind, op: "dpow", N, s, k }; return q;
+  }
+  const q = makeQ("6-1", `${d} \u00d7 ___ = ${ans}`, fmt(pw),
+    [[fmt(pw * 10), `\u00d7 ${fmt(pw * 10)} moves the point ${k + 1} places: ${fmtS(N, s - k - 1)}.`], [k > 1 ? fmt(pw / 10) : "10,000", k > 1 ? `\u00d7 ${fmt(pw / 10)} moves the point ${k - 1} place${k - 1 > 1 ? "s" : ""}: ${fmtS(N, s - k + 1)}.` : `\u00d7 10,000 moves the point 4 places: ${fmtS(N, s - 4)}.`], [k < 3 ? fmt(pw * 100) : "100", k < 3 ? `\u00d7 ${fmt(pw * 100)} moves the point ${k + 2} places.` : `\u00d7 100 moves the point only 2 places: ${fmtS(N, s - 2)}.`], ["0.1", "Multiplying by 0.1 makes the number smaller."]],
+    `The decimal point moved ${k} place${k > 1 ? "s" : ""} to the right, so the missing number is ${fmt(pw)}.`,
+    [`Compare ${d} and ${ans}.`, "How many places did the decimal point move to the right?", "One place for each zero: 10, 100, 1,000."], v => v);
+  q.meta = { kind, op: "dpowMissing", N, s, k }; return q;
+};
+
 GRADES["5"] = {
   name: "Grade 5",
   lessons: [
-    ["2-1", "Understand Volume"],
-    ["2-2", "Use Unit Cubes to Determine Volume"],
-    ["2-3", "Use Formulas to Determine Volume"],
-    ["2-4", "Determine the Volume of Composite Figures"],
-    ["2-5", "Solve Problems Involving Volume"],
-    ["3-1", "Generalize Place Value"],
-    ["3-2", "Extend Place Value to Decimals"],
-    ["3-3", "Read and Write Decimals"],
-    ["3-4", "Compare Decimals"],
+    ["2-1", "Understand Volume", "Volume"],
+    ["2-2", "Use Unit Cubes to Determine Volume", "Volume"],
+    ["2-3", "Use Formulas to Determine Volume", "Volume"],
+    ["2-4", "Determine the Volume of Composite Figures", "Volume"],
+    ["2-5", "Solve Problems Involving Volume", "Volume"],
+    ["3-1", "Generalize Place Value", "Place value"],
+    ["3-2", "Extend Place Value to Decimals", "Decimal place value"],
+    ["3-3", "Read and Write Decimals", "Reading and writing decimals"],
+    ["3-4", "Compare Decimals", "Comparing decimals"],
+    ["3-5", "Use Place Value to Round Decimals", "Rounding decimals"],
+    ["4-2", "Represent Addition of Decimals", "Adding and subtracting decimals"],
+    ["4-3", "Represent Addition of Tenths and Hundredths", "Adding and subtracting decimals"],
+    ["4-4", "Use Partial Sums to Add Decimals", "Adding and subtracting decimals"],
+    ["4-5", "Represent Subtraction of Decimals", "Adding and subtracting decimals"],
+    ["4-7", "Strategies to Subtract Decimals", "Adding and subtracting decimals"],
+    ["4-8", "Explain Strategies to Add and Subtract Decimals", "Adding and subtracting decimals"],
+    ["5-1", "Understand Powers and Exponents", "Powers of 10"],
+    ["5-2", "Multiply a Whole Number by Powers of 10", "Powers of 10"],
+    ["5-5", "Use Partial Products to Multiply", "Multiplying whole numbers"],
+    ["5-6", "Relate Partial Products to an Algorithm", "Multiplying whole numbers"],
+    ["5-7", "Multiply Multi-Digit Factors Fluently", "Multiplying whole numbers"],
+    ["6-1", "Multiply Decimals by Powers of 10", "Powers of 10"],
   ],
   skills: [
     ["2-1:need", "Understanding volume", "When do you measure volume?"],
@@ -1348,12 +1990,46 @@ GRADES["5"] = {
     ["3-4:true", "Comparing decimals", "Compare decimals with >, < and ="],
     ["3-4:most", "Comparing decimals", "Greatest or least decimal"],
     ["3-4:order", "Comparing decimals", "Order decimals"],
+    ["3-5:round", "Rounding decimals", "Round a decimal to a given place"],
+    ["3-5:which", "Rounding decimals", "Which decimal rounds to it?"],
+    ["4-2:grid", "Adding and subtracting decimals", "Add on a hundredths grid"],
+    ["4-2:tenths", "Adding and subtracting decimals", "Add tenths"],
+    ["4-3:mixed", "Adding and subtracting decimals", "Add tenths and hundredths (line up the points)"],
+    ["4-4:calc", "Adding and subtracting decimals", "Add decimals with regrouping"],
+    ["4-5:grid", "Adding and subtracting decimals", "Subtract on a hundredths grid"],
+    ["4-5:tenths", "Adding and subtracting decimals", "Subtract tenths"],
+    ["4-7:calc", "Adding and subtracting decimals", "Subtract decimals with regrouping"],
+    ["4-7:whole", "Adding and subtracting decimals", "Whole number minus a decimal"],
+    ["4-8:missing", "Adding and subtracting decimals", "Find the missing number"],
+    ["4-8:check", "Adding and subtracting decimals", "Which calculation is correct?"],
+    ["4-4:story", "Decimal word problems", "Addition word problems"],
+    ["4-7:story", "Decimal word problems", "Subtraction word problems"],
+    ["5-1:value", "Powers of 10", "Value of a power of 10"],
+    ["5-1:exp", "Powers of 10", "Write as a power of 10"],
+    ["5-1:expanded", "Powers of 10", "Expanded form with exponents"],
+    ["5-2:calc", "Powers of 10", "Whole number \u00d7 power of 10"],
+    ["5-2:exp", "Powers of 10", "Find the missing exponent"],
+    ["6-1:calc", "Powers of 10", "Decimal \u00d7 10, 100, 1,000"],
+    ["6-1:missing", "Powers of 10", "Find the missing power of 10"],
+    ["5-5:missing", "Multiplying whole numbers", "Find the missing partial product"],
+    ["5-5:calc", "Multiplying whole numbers", "2-digit \u00d7 2-digit with partial products"],
+    ["5-6:calc", "Multiplying whole numbers", "Multiply with the standard algorithm"],
+    ["5-6:row", "Multiplying whole numbers", "The second row of the algorithm"],
+    ["5-7:calc", "Multiplying whole numbers", "Multiply multi-digit numbers"],
+    ["5-7:story", "Multiplying whole numbers", "Multiplication word problems"],
   ].map(([id, topic, name]) => ({ id, topic, name })),
   gen: G,
 };
 })();
 
 /* ================= rounds ================= */
+// Players see lesson titles grouped by topic, never lesson numbers (codes stay as ids for saving and stats).
+const lessonName = (grade, code) => (GRADES[grade].lessons.find(l => l[0] === code) || [code, code])[1];
+function lessonsByTopic(grade) {          // [[topic, [[code, title], \u2026]], \u2026] in the order topics first appear
+  const m = new Map();
+  for (const [c, n, tp] of GRADES[grade].lessons) { const k = tp || ""; if (!m.has(k)) m.set(k, []); m.get(k).push([c, n]); }
+  return [...m];
+}
 // A "pool" is what the player chose: lesson codes ("2-2") or skill ids ("2-2:wordTo"), never both.
 function genFrom(grade, id, tier) {
   const [lesson, kind] = id.split(":");
@@ -1456,10 +2132,10 @@ const KIT = (() => {
     const tools = `<div class="row"><b style="font-family:var(--display);font-size:14px">${mode === "skill" ? "Skills" : "Lessons"}</b><span><button class="link" id="kAll">All</button><button class="link" id="kNone">None</button></span></div>`;
     const box = (val, label) => `<label class="chk"><input type="checkbox" data-c="${val}" ${sel.includes(val) && chosen(g).length ? "checked" : ""}><span>${label}</span></label>`;
     let list;
-    if (mode === "lesson") list = GRADES[g].lessons.map(([c, n]) => box(c, `<span class="tag">${c}</span>${n}`)).join("");
+    if (mode === "lesson") list = lessonsByTopic(g).map(([tp, ls]) => (tp ? `<div class="topic">${tp}</div>` : "") + ls.map(([c, n]) => box(c, n)).join("")).join("");
     else {
       const topics = [...new Set(GRADES[g].skills.map(s => s.topic))];
-      list = topics.map(tp => `<div class="topic">${tp}</div>` + GRADES[g].skills.filter(s => s.topic === tp).map(s => box(s.id, `${s.name} <small class="lref">${s.id.split(":")[0]}</small>`)).join("")).join("");
+      list = topics.map(tp => `<div class="topic">${tp}</div>` + GRADES[g].skills.filter(s => s.topic === tp).map(s => box(s.id, s.name)).join("")).join("");
     }
     const note = chosen(g).length ? "Changes apply to the next game." : `Nothing ticked: every ${mode} is used.`;
     return `<div class="lessons">${head}${tools}${list}</div><p class="mnote">${note}</p>`;
@@ -1490,7 +2166,7 @@ const KIT = (() => {
       return `${name} \u00b7 ${c.length} skill${c.length > 1 ? "s" : ""}: ${names.slice(0, 2).join(", ")}${names.length > 2 ? ` +${names.length - 2} more` : ""}`;
     }
     const all = allLessons(grade).length;
-    return `${name} \u00b7 ${!c.length || c.length === all ? `all ${all} lessons` : `${c.length} of ${all} lessons: ${c.join(", ")}`}`;
+    return `${name} \u00b7 ${!c.length || c.length === all ? `all ${all} lessons` : `${c.length} of ${all} lessons: ${c.slice(0, 2).map(l => lessonName(grade, l)).join(", ")}${c.length > 2 ? ` +${c.length - 2} more` : ""}`}`;
   };
 
   /* ---- question card ---- */
@@ -1727,9 +2403,9 @@ function renderMap() {
     const [x, y] = pos[i], st = Pg[s.code] || 0, open = isOpen(i, Pg, S), boss = !!s.boss;
     const cls = !open ? "locked" : st ? "done" : "open", r = boss ? 52 : 44;
     const fill = !open ? "#0A1A44" : st ? "#2F9E6E" : boss ? "#ED4667" : "#108CB5";
-    const label = boss ? "FINAL" : bySkill() ? String(i + 1) : s.code;
+    const label = boss ? "FINAL" : String(i + 1);
     const name = s.name.length > 28 ? s.name.slice(0, 27).replace(/\s+\S*$/, "") + "\u2026" : s.name;
-    return `<g class="node ${cls}" data-i="${i}" tabindex="${open ? 0 : -1}" role="button" aria-label="${boss ? "Final challenge" : bySkill() ? "Skill " + (i + 1) : "Lesson " + s.code}: ${KIT.esc(s.name)}${open ? "" : " (locked)"}">
+    return `<g class="node ${cls}" data-i="${i}" tabindex="${open ? 0 : -1}" role="button" aria-label="${boss ? "Final challenge" : "Stop " + (i + 1)}: ${KIT.esc(s.name)}${open ? "" : " (locked)"}">
       <circle class="ring" cx="${x}" cy="${y}" r="${r + 8}" fill="none" stroke="${!open ? "rgba(201,211,234,.25)" : st ? "#5FE0A5" : "#FCA500"}" stroke-width="5"/>
       <circle cx="${x}" cy="${y}" r="${r}" fill="${fill}" stroke="#020B26" stroke-width="3"/>
       ${open ? `<text x="${x}" y="${y + 9}" text-anchor="middle" font-family="Nunito,sans-serif" font-weight="900" font-size="${boss ? 22 : 26}" fill="#fff">${label}</text>`
@@ -1753,12 +2429,12 @@ function startStage(i) {
   const tiers = boss ? BOSS_TIERS : STAGE_TIERS, all = S.slice(0, -1).map(x => x.code);
   P = { i, s, boss, qs: tiers.map(t => KIT.nextQuestion(t, boss ? all : [s.code])), k: 0, right: 0, res: [] };
   KIT.started();
-  $("stageChip").textContent = boss ? "Final challenge" : bySkill() ? `Skill: ${s.name}` : `Lesson ${s.code}`;
+  $("stageChip").textContent = boss ? "Final challenge" : bySkill() ? `Skill: ${s.name}` : s.name;
   show("scrPlay"); renderQ();
 }
 function renderQ() {
   const q = P.qs[P.k]; P.locked = false;
-  $("qChip").textContent = `Question ${P.k + 1} of ${P.qs.length} \u00b7 Lesson ${q.lesson}${P.boss && q.skill ? ` \u00b7 ${q.skill}` : ""}`;
+  $("qChip").textContent = `Question ${P.k + 1} of ${P.qs.length} ${P.boss ? ` \u00b7 ${q.skill || lessonName(KIT.grade, q.lesson)}` : ""}`;
   $("dots").innerHTML = P.qs.map((_, j) => `<i class="${j < P.k ? (P.res[j] ? "ok" : "no") : j === P.k ? "now" : ""}"></i>`).join("");
   KIT.showQuestion($("qBox"), q, answer);
   $("explain").hidden = true; $("btnNext").hidden = true;
@@ -1781,7 +2457,7 @@ function done() {
   const got = starsFor(P.right, P.qs.length), Pg = prog(), before = Pg[P.s.code] || 0;
   if (got > before) { Pg[P.s.code] = got; KIT.save(progKey(), Pg); }
   $("doneKicker").textContent = P.boss ? "FINAL CHALLENGE" : got ? "STOP COMPLETE" : "ALMOST THERE";
-  $("doneTitle").textContent = P.boss ? `${GRADES[KIT.grade].name}: final challenge` : bySkill() ? P.s.name : `${P.s.code} \u00b7 ${P.s.name}`;
+  $("doneTitle").textContent = P.boss ? `${GRADES[KIT.grade].name}: final challenge` : P.s.name;
   $("doneStars").innerHTML = [1, 2, 3].map(n => `<span class="${n <= got ? "on" : "off"}">&#9733;</span>`).join("");
   $("doneLine").textContent = `${P.right} of ${P.qs.length} correct.` + (got ? (got > before && before ? " New record for this stop!" : "") : ` You need ${Math.ceil(P.qs.length * .6)} correct for a star. Try again!`);
   $("doneImg").src = got ? IMG.omar_celebrate : IMG.yusuf_think;
