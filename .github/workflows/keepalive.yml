@@ -36,6 +36,7 @@ jobs:
             echo "::error::Brevo answered $st — the email key is no longer valid. Make a new key and put it in Vault (see the brevo note)."; exit 1
           fi
       - name: Keep this schedule enabled
+        if: always()
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/keepalive.yml/enable"
