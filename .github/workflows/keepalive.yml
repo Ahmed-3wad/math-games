@@ -1,0 +1,41 @@
+# Keeps the free services awake — runs by itself on GitHub's servers (the computer can be off).
+#  1. checks that the games site opens
+#  2. calls keep_alive() on Supabase (a free project pauses after 7 days with no activity;
+#     about every 20 days it also uses the Brevo key once so Brevo does not switch it off — supabase/006_keep_alive.sql)
+#  3. tells GitHub this workflow is still wanted (GitHub stops scheduled workflows after 60 days without commits)
+# If any check fails, GitHub emails the repo owner. "Run workflow" on the Actions tab runs it now.
+name: keep-alive
+on:
+  schedule:
+    - cron: "17 5 */2 * *"   # every 2 days, 05:17 UTC
+  workflow_dispatch:
+permissions:
+  actions: write
+  contents: read
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    env:
+      SITE: https://ahmed-3wad.github.io/math-games/
+      SUPABASE_URL: https://gihclosptgwzghthuxtv.supabase.co
+      # the anon key is public by design (it is inside the published app too)
+      ANON: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImdpaGNsb3NwdGd3emdodGh1eHR2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTA4NTkwNDcsImV4cCI6MjEwNjQzNTA0N30.uMXopcrg4n5Pa5MRg9QvMFqFI5MdxBIqSk8b0u7Mit4
+    steps:
+      - name: Games site opens
+        run: |
+          code=$(curl -s -o /dev/null -w '%{http_code}' -L "$SITE")
+          echo "site: $code"; test "$code" = 200
+      - name: Supabase keep_alive (and Brevo key)
+        run: |
+          call() { curl -sf -X POST "$SUPABASE_URL/rest/v1/rpc/keep_alive" -H "apikey: $ANON" -H "Authorization: Bearer $ANON" -H "Content-Type: application/json" -d '{}'; }
+          call || { echo "::error::Supabase did not answer — is the project paused? Open supabase.com and press Restore."; exit 1; }
+          echo; sleep 30
+          out=$(call); echo "$out"
+          st=$(echo "$out" | jq -r '.brevo_status // empty')
+          if [ -n "$st" ] && [ "${st:0:1}" != 2 ]; then
+            echo "::error::Brevo answered $st — the email key is no longer valid. Make a new key and put it in Vault (see the brevo note)."; exit 1
+          fi
+      - name: Keep this schedule enabled
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/keepalive.yml/enable"
